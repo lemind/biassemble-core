@@ -4,6 +4,15 @@ The engine behind Grounnel and Biassemble. One release per merged pull request: 
 middle number, a fix-only release bumps the last. Pull requests that only changed specs or docs are
 not releases. Versions before 0.28.1 were assigned on 2026-11-13 from the merge history.
 
+## 0.29.0 — 2026-12-07
+
+- A claim is no longer marked supported when the only backing found online is the text that was
+  submitted. It shows "No evidence found" and says why; this is not a finding that the claim is false.
+- Word-for-word copies of the submitted text are set aside before judging, so the checker reads what
+  each page adds.
+- A page that only repeats another one already found, such as a wire story rerun by several
+  stations, is judged once. A page that adds its own text, such as a fact-check, is always kept.
+
 ## 0.28.1 — 2026-11-18
 
 - The service reports its version on its health check and to MCP clients.

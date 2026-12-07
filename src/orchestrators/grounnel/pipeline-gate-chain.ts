@@ -1,4 +1,4 @@
-// The 12-gate chain applied to one VERIFY result (subject_entity disabled, D030 §3m Addendum 8) — pure/sync/no I/O (D025 §2) so T034/T035's retry can re-run it. Extracted as a free function (D031 split, pure move — it never touched `this`).
+// The 13-gate chain applied to one VERIFY result (subject_entity disabled, D030 §3m Addendum 8) — pure/sync/no I/O (D025 §2) so T034/T035's retry can re-run it. Extracted as a free function (D031 split, pure move — it never touched `this`).
 
 import {
   applyAcronymPresenceGate,
@@ -12,6 +12,7 @@ import {
   applyReasonConsistencyGate,
   applyReasonOrdinalGate,
   applyReasonYearGate,
+  applySelfSourceGate,
   applyYearGate,
   type InstanceAttribution,
 } from "./gates.js";
@@ -42,6 +43,9 @@ export interface GateChainInput {
   reasonSupportsVerdict: boolean | null;
   // Same threading, spec 013 T21 — the passage-grounded checker's answer for this claim, or null.
   instanceAttribution: InstanceAttribution | null;
+  // Spec 022 — the cited sentences and the submitted document, for the self-source gate (D035 §1).
+  citations: { source: string; text: string }[];
+  inputText: string;
 }
 
 export interface GateChainResult {
@@ -150,6 +154,12 @@ export function runGateChain(input: GateChainInput): GateChainResult {
   gateEvents.push({ gate: "acronym_presence", verdictBefore: verdict, verdictAfter: acronym.verdict, overridden: acronym.overridden, reason: acronym.reason });
   verdict = acronym.verdict;
   if (acronym.overridden) evidence = null;
+
+  // Self-source (spec 022) — downgrade-only like acronym, and before the floor for the same reason.
+  const selfSource = applySelfSourceGate({ verdict, citations: input.citations, inputText: input.inputText });
+  gateEvents.push({ gate: "self_source", verdictBefore: verdict, verdictAfter: selfSource.verdict, overridden: selfSource.overridden, reason: selfSource.reason });
+  verdict = selfSource.verdict;
+  if (selfSource.overridden) evidence = null;
 
   // Affirmation evidence floor (spec 015 G2) — LAST so it is a real floor: applyNumericGate and
   // applyYearGate can force `supported` after gate #1, and that promotion must also carry evidence.

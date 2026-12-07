@@ -301,6 +301,10 @@ export function rewriteUngroundedAffirmativeReason(verdict: Verdict, citationsCo
 const ACRONYM_NAMESAKE_REASON =
   "The sources found describe a different organisation with a similar name; none of them mention this claim's subject.";
 
+// Spec 022 — shared with G1's refusal. "Same as", not "copies": the page may be the original the text quoted (D035 §1).
+export const SAME_AS_INPUT_REASON =
+  "The only backing found online is the same text you submitted, so it cannot confirm the claim independently. This is not a finding that the claim is false.";
+
 // D032 §3f/T6b — labels subject_entity's downgrade distinctly; gate behaviour unchanged (D030 §3l/§3m stand).
 const SUBJECT_ENTITY_DOWNGRADE_SUFFIX =
   " Evidence was found but could not be confirmed as being about this claim's specific subject — this is not a finding that no evidence exists.";
@@ -331,5 +335,6 @@ export function composeUserFacingReason(
   }
   // spec 018 T001 — VERIFY's reason describes the namesake; replace it rather than show it beside `unsupported`.
   if (gateEvents.some((e) => e.gate === "acronym_presence" && e.overridden)) return ACRONYM_NAMESAKE_REASON;
+  if (gateEvents.some((e) => e.gate === "self_source" && e.overridden)) return SAME_AS_INPUT_REASON;
   return rewriteUngroundedAffirmativeReason(verdict, citationsCount, reason);
 }

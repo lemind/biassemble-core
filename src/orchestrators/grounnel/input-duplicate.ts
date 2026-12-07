@@ -1,3 +1,5 @@
+import { splitIntoSentences } from "./passage-sentences.js";
+
 // Recognises a retrieved page that is a REPUBLICATION of the document under test (spec 015 T002).
 // Pure, deterministic, zero-LLM. See specs/015 tasks.md for the simulation that set the threshold.
 // Wired into resolveEvidence and escalateUnresolved; routes/grounnel.ts threads the input text.
@@ -15,7 +17,7 @@ const SHINGLE_K = 5;
 export const INPUT_DUPLICATE_THRESHOLD = 0.5;
 
 /** Too short to identify a document — a few shared sentences are ordinary quotation. */
-const MIN_SHINGLES = 8;
+export const MIN_SHINGLES = 8;
 
 // Every punctuation mark is a separator: "U.S." splits into two tokens (never matching "US"),
 // and "market's" becomes "market s". Accepted — too few shingles to move a document-scale score.
@@ -54,9 +56,15 @@ export function inputDuplicateScore(pageText: string, inputText: string): number
   if (page.size < MIN_SHINGLES) return 0;
   const input = inputShingles(inputText);
   if (input.size < MIN_SHINGLES) return 0;
+  return containment(page, input);
+}
+
+/** Share of `part`'s shingles also in `whole`; callers apply their own minimum sizes. */
+export function containment(part: Set<string>, whole: Set<string>): number {
+  if (part.size === 0) return 0;
   let hits = 0;
-  for (const s of page) if (input.has(s)) hits++;
-  return hits / page.size;
+  for (const s of part) if (whole.has(s)) hits++;
+  return hits / part.size;
 }
 
 /**
@@ -65,4 +73,32 @@ export function inputDuplicateScore(pageText: string, inputText: string): number
  */
 export function isInputDuplicate(pageText: string, inputText: string, threshold = INPUT_DUPLICATE_THRESHOLD): boolean {
   return inputDuplicateScore(pageText, inputText) >= threshold;
+}
+
+/** Spec 022 — at least this share of a cited sentence's shingles found in the input marks it as the input itself (D035 §1). */
+export const INPUT_ECHO_THRESHOLD = 0.6;
+
+/** 9 words. Shorter text (a job title, "Vienna is the capital of Austria.") is common phrasing, never an echo (D035 §1). */
+const MIN_ECHO_SHINGLES = 5;
+
+/** Whether a sentence is long enough for the echo test to judge at all. */
+export function isEchoJudgeable(sentence: string): boolean {
+  return shingles(sentence).size >= MIN_ECHO_SHINGLES;
+}
+
+/** A page sentence at least this much the input is removed before judging; copies measure 1.0, quoting rebuttals far lower (D035 §3). */
+export const INPUT_ECHO_STRIP_THRESHOLD = 0.9;
+
+/** Whether a sentence is the submitted text found online, which cannot corroborate it (D035 §1). */
+export function echoesInput(sentence: string, inputText: string, threshold = INPUT_ECHO_THRESHOLD): boolean {
+  const own = shingles(sentence);
+  if (own.size < MIN_ECHO_SHINGLES) return false;
+  return containment(own, inputShingles(inputText)) >= threshold;
+}
+
+/** The page without its verbatim copies of the input, so the judge reads only what the page adds (D035 §3). Unchanged text is returned as is. */
+export function stripInputEchoes(pageText: string, inputText: string): string {
+  const sentences = splitIntoSentences(pageText);
+  const kept = sentences.filter((s) => !echoesInput(s, inputText, INPUT_ECHO_STRIP_THRESHOLD));
+  return kept.length === sentences.length ? pageText : kept.join("\n");
 }

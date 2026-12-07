@@ -117,7 +117,8 @@ export type GateReason =
   | "escalation_reversal_invalidated"
   | "escalation_no_valid_evidence"
   | "subject_entity_mismatch"
-  | "acronym_absent_from_passages";
+  | "acronym_absent_from_passages"
+  | "citations_echo_input";
 
 export interface LlmCallRecord {
   id: string;
