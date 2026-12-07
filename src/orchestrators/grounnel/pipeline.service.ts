@@ -6,6 +6,7 @@ import { callLlmForJson } from "../llm-json-call.js";
 import { hasSubjectEntity, isPassageRelevant } from "./passage-filter.js";
 import { buildPassageSentences, buildPassageSentencesMulti, resolveEvidenceFromCitations, type PassageSentence } from "./passage-sentences.js";
 import { clearInputShingleCache, isInputDuplicate } from "./input-duplicate.js";
+import { CopyDetector } from "./source-copies.js";
 import { composeUserFacingReason, evidenceMatchesPassage, rewriteUngroundedAffirmativeReason, type InstanceAttribution } from "./gates.js";
 import { runGateChain, type Diagnostic } from "./pipeline-gate-chain.js";
 import {
@@ -226,7 +227,7 @@ export class GrounnelPipelineService {
       let rateLimitedMidRun = false;
       for (let i = 0; i < needsVerify.length; i += BATCH_MAX) {
         const batch = needsVerify.slice(i, i + BATCH_MAX);
-        const geminiRateLimit = await this.runBatch(auditId, batch, protectedContradictionClaimIds);
+        const geminiRateLimit = await this.runBatch(auditId, batch, protectedContradictionClaimIds, undefined, inputText);
         if (geminiRateLimit) {
           rateLimitedMidRun = true;
           stoppedBy = failureReasonOf(geminiRateLimit);
@@ -327,7 +328,7 @@ export class GrounnelPipelineService {
       // stands (writeNoEvidence's original "unsupported: no evidence found" remains accurate).
 
       for (let i = 0; i < needsVerify.length; i += BATCH_MAX) {
-        const geminiRateLimit = await this.runBatch(auditId, needsVerify.slice(i, i + BATCH_MAX), protectedContradictionClaimIds, priorResultById);
+        const geminiRateLimit = await this.runBatch(auditId, needsVerify.slice(i, i + BATCH_MAX), protectedContradictionClaimIds, priorResultById, inputText);
         if (geminiRateLimit) {
           logger.warn({ module: MODULE, operation: "escalateUnresolved", auditId, tier }, "Gemini rate-limited during escalation — stopping further tiers");
           // The run records it like a base-pass stop: that batch is now unchecked (D034 §8).
@@ -549,12 +550,19 @@ export class GrounnelPipelineService {
     // duplicate check; the body they carry is the body that already passed it (plan.md § Design).
     const pool: ScoredSource[] = [];
     const seen = new Set<string>();
+    // Spec 022 — a page carrying the same text as a better-ranked one is the same source (D035 §2).
+    const copies = new CopyDetector(claim.text);
+    const copyUrls: string[] = [];
     // Review finding — dedup NEW against itself too: fetchCandidate returns the post-redirect url,
     // so two discovery candidates can resolve to one page and eat two of the three VERIFY slots.
     okSources.forEach((source, i) => {
       const key = normalizeUrlKey(source.url);
       if (seen.has(key)) return;
       seen.add(key);
+      if (copies.isCopy(source.text!)) {
+        copyUrls.push(source.url);
+        return;
+      }
       // Index over the raw fetch order, not the deduped one — the score is this page's discovery rank.
       pool.push({ source, lexicalScore: 100 * (1 - i / okSources.length) });
     });
@@ -563,7 +571,14 @@ export class GrounnelPipelineService {
       const key = normalizeUrlKey(c.source.url);
       if (seen.has(key) || refusedKeys.has(key)) continue;
       seen.add(key);
+      if (copies.isCopy(c.source.text!)) {
+        copyUrls.push(c.source.url);
+        continue;
+      }
       pool.push(c);
+    }
+    if (copyUrls.length > 0) {
+      logger.info({ module: MODULE, operation: "resolveEvidence", claimId: claim.id, copies: copyUrls }, "Counted pages that copy a better-ranked page as one source (spec 022)");
     }
 
     if (pool.length === 0) {
@@ -1039,7 +1054,8 @@ export class GrounnelPipelineService {
     // D030 §3d — same set reconcileContradictedVerdicts populates for reason_ordinal; the
     // escalation-replacement floor below (D030 §3h) adds to it too, for the same reason.
     protectedContradictionClaimIds: Set<string>,
-    priorResults?: Map<string, PriorResult>
+    priorResults?: Map<string, PriorResult>,
+    inputText?: string
   ): Promise<void> {
     const byId = new Map(items.map((b) => [b.claim.id, b]));
 
@@ -1124,6 +1140,8 @@ export class GrounnelPipelineService {
           citedPassageText: citedPassageText(citationsBeforeGates, item.passages),
           reasonSupportsVerdict: consistencyMap.get(result.id) ?? null,
           instanceAttribution: attributionMap.get(result.id) ?? null,
+          citationTexts: citationsBeforeGates.map((c) => c.text),
+          inputText: inputText ?? "",
         });
         let chain = firstPass;
         // D030 §3d — originatingContradictionGate must see only the current pass, not the concatenated trail.
@@ -1159,6 +1177,8 @@ export class GrounnelPipelineService {
               reasonSupportsVerdict: null,
               // Reused, not re-called: this answer depends only on claim + passages, neither of which a retry changes.
               instanceAttribution: attributionMap.get(result.id) ?? null,
+              citationTexts: retried.citations.map((c) => c.text),
+              inputText: inputText ?? "",
             });
             // Reviewed finding: concatenate, don't replace — the original self-inconsistent pass
             // (the override that triggered this retry) stays in the audit trail, not just the retry's.
@@ -1270,7 +1290,9 @@ export class GrounnelPipelineService {
     batch: ResolvedWithPassage[],
     protectedContradictionClaimIds: Set<string>,
     // D030 §3h — only set by escalateUnresolved's tiers; undefined on the primary pass, which has nothing yet to protect.
-    priorResults?: Map<string, PriorResult>
+    priorResults?: Map<string, PriorResult>,
+    // Spec 022 — the submitted document, for the self-source gate; undefined abstains.
+    inputText?: string
   ): Promise<RateLimitError | ProviderError | null> {
     const pairs = batch.map((b) => ({ id: b.claim.id, claim: b.claim.text, subjectEntity: b.claim.subjectEntity, passages: b.passages.map((p) => ({ text: p.text! })) }));
     const verifyVersion = this.prompts.getGrounnelVerifyVersion();
@@ -1303,7 +1325,7 @@ export class GrounnelPipelineService {
     const retryState: { rateLimit: RateLimitError | ProviderError | null } = { rateLimit: null };
     const gateEventsByClaimId = new Map<string, GateEventInput[]>();
 
-    await this.processVerifyResults(auditId, batch, parsed, verifyVersion, retryState, answeredIds, gateEventsByClaimId, protectedContradictionClaimIds, priorResults);
+    await this.processVerifyResults(auditId, batch, parsed, verifyVersion, retryState, answeredIds, gateEventsByClaimId, protectedContradictionClaimIds, priorResults, inputText);
 
     if (retryState.rateLimit) {
       logger.error(
@@ -1325,7 +1347,7 @@ export class GrounnelPipelineService {
       const fillInPairs = missing.map((b) => ({ id: b.claim.id, claim: b.claim.text, subjectEntity: b.claim.subjectEntity, passages: b.passages.map((p) => ({ text: p.text! })) }));
       try {
         const fillIn = await this.callVerify(auditId, fillInPairs, "runBatch.fillIn", "fill_in", verifyVersion);
-        await this.processVerifyResults(auditId, missing, fillIn, verifyVersion, retryState, answeredIds, gateEventsByClaimId, protectedContradictionClaimIds, priorResults);
+        await this.processVerifyResults(auditId, missing, fillIn, verifyVersion, retryState, answeredIds, gateEventsByClaimId, protectedContradictionClaimIds, priorResults, inputText);
         // Cast, not a plain read — TS carries the earlier null-narrowing across the mutating call, wrongly typing this as `never`.
         const fillInRateLimit = retryState.rateLimit as RateLimitError | ProviderError | null;
         if (fillInRateLimit) {

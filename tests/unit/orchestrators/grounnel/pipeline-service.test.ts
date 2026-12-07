@@ -1604,24 +1604,24 @@ describe("GrounnelPipelineService (T010)", () => {
     // assertions below all target calls[0], the main pass's own record, unaffected by the later ones.
     expect(gateEventStore.calls).toHaveLength(3);
     const events = gateEventStore.calls[0]!.events;
-    // 12 gates x 2 passes, plus D025 §5's retry-contradiction check and D030 §3k's telemetry-only
+    // 13 gates x 2 passes, plus D025 §5's retry-contradiction check and D030 §3k's telemetry-only
     // retry_decision summary.
-    expect(events).toHaveLength(26);
+    expect(events).toHaveLength(28);
     expect(events.filter((e) => e.gate === "contradiction_evidence")).toHaveLength(2);
     // The original pass's downgrade (the reason this retried at all) is still present.
     // Index 6: spec 013 T21's instance_attribution now sits between reason_ordinal and counterfact_ignored.
     expect(events[6]).toMatchObject({ gate: "contradiction_evidence", verdictAfter: "unsupported", reason: "evidence_null" });
     // The retry pass's success is also present, distinguishable by looking further into the array.
-    // Index 18: each pass is 12 gates (offset 6 within a pass), so pass 2 starts at 12.
-    expect(events[18]).toMatchObject({ gate: "contradiction_evidence", verdictAfter: "contradicted", reason: null });
+    // Index 19: each pass is 13 gates (offset 6 within a pass), so pass 2 starts at 13.
+    expect(events[19]).toMatchObject({ gate: "contradiction_evidence", verdictAfter: "contradicted", reason: null });
     // D025 §5 — the post-retry check itself, appended last; the default beforeEach classifier mock
     // says "consistent", so it validates the retry's contradiction rather than downgrading it.
-    expect(events[24]).toMatchObject({ gate: "retry_reconciliation", verdictBefore: "contradicted", verdictAfter: "contradicted", overridden: false, reason: null });
+    expect(events[26]).toMatchObject({ gate: "retry_reconciliation", verdictBefore: "contradicted", verdictAfter: "contradicted", overridden: false, reason: null });
     // D030 §3k — telemetry-only summary of the whole retry decision: firstPass ended "unsupported"
     // (the evidence_null downgrade at events[6]), the retry ultimately landed on "contradicted" —
     // a real change, so overridden:true — and the reason names the ERROR that triggered the retry
     // in the first place (evidence_null), not the retry's own outcome.
-    expect(events[25]).toMatchObject({ gate: "retry_decision", verdictBefore: "unsupported", verdictAfter: "contradicted", overridden: true, reason: "evidence_null" });
+    expect(events[27]).toMatchObject({ gate: "retry_decision", verdictBefore: "unsupported", verdictAfter: "contradicted", overridden: true, reason: "evidence_null" });
   });
 
   it("T034 (reviewed finding): a RateLimitError during the retry call stops remaining batches, same as the primary VERIFY call", async () => {
@@ -2142,9 +2142,10 @@ describe("GrounnelPipelineService (T010)", () => {
       "numeric",
       "year",
       "acronym_presence",
+      "self_source",
       "affirmation_evidence",
     ]);
-    // Real claim: verdict starts and ends "supported" — none of the twelve gates should fire.
+    // Real claim: verdict starts and ends "supported" — none of the thirteen gates should fire.
     expect(gateEventStore.calls[0]!.events.every((e) => !e.overridden)).toBe(true);
   });
 
@@ -2755,6 +2756,8 @@ describe("spec 017 — escalation pool union", () => {
   const CLAIM = "CSS was invented before the Internet.";
   const cssText = "CSS emerged in the early 1990s and the first specification was released in 1996. ".repeat(5);
   const netText = "The Internet's prototype came into being more than fifty years ago in 1969. ".repeat(5);
+  // Spec 022 — pages sharing one text now count as one source; a unique closing sentence keeps these distinct.
+  const distinct = (text: string, tag: string) => `${text}${Array.from({ length: 20 }, (_, i) => `${tag.replace(/\W/g, "")}w${i}`).join(" ")}.`;
 
   it("keeps a base-tier page that the escalation tier never rediscovered — the CSS/B shape, where the deciding page was fetched then thrown away", async () => {
     const claimId = uuid(1);
@@ -2765,9 +2768,9 @@ describe("spec 017 — escalation pool union", () => {
     const search: SearchProvider = {
       async search(_query, context) {
         if (context?.maxCandidates === undefined) {
-          return [webSource({ url: "https://prysmian.example/when", title: "When was the Internet invented", text: netText }), webSource({ url: "https://css-1.example", title: "History of CSS", text: cssText })];
+          return [webSource({ url: "https://prysmian.example/when", title: "When was the Internet invented", text: distinct(netText, "https://prysmian.example/when") }), webSource({ url: "https://css-1.example", title: "History of CSS", text: distinct(cssText, "https://css-1.example") })];
         }
-        return [webSource({ url: "https://css-2.example", title: "CSS versions", text: cssText })];
+        return [webSource({ url: "https://css-2.example", title: "CSS versions", text: distinct(cssText, "https://css-2.example") })];
       },
     };
     const pools = captureRerankPools((t) => (t.includes("CSS") ? 90 : 20));
@@ -2807,10 +2810,10 @@ describe("spec 017 — escalation pool union", () => {
     const search: SearchProvider = {
       async search(_query, context) {
         if (context?.maxCandidates === undefined) {
-          return [webSource({ url: "https://a.example", title: "Page A", text: cssText }), webSource({ url: "https://b.example", title: "Page B", text: netText })];
+          return [webSource({ url: "https://a.example", title: "Page A", text: distinct(cssText, "https://a.example") }), webSource({ url: "https://b.example", title: "Page B", text: distinct(netText, "https://b.example") })];
         }
         // Exactly ONE new source: pre-union this hit rerankPassages' `length <= 1` short-circuit.
-        return [webSource({ url: "https://c.example", title: "Page C", text: netText })];
+        return [webSource({ url: "https://c.example", title: "Page C", text: distinct(netText, "https://c.example") })];
       },
     };
     const pools = captureRerankPools(() => 50);
@@ -2839,9 +2842,9 @@ describe("spec 017 — escalation pool union", () => {
       async search(_query, context) {
         if (context?.maxCandidates === undefined) {
           // Discovery rank 0 of 2 -> lexicalScore 100. It must still be 100 after being carried.
-          return [webSource({ url: "https://top.example", title: "Ranked first at discovery", text: netText }), webSource({ url: "https://second.example", title: "Ranked second", text: cssText })];
+          return [webSource({ url: "https://top.example", title: "Ranked first at discovery", text: distinct(netText, "https://top.example") }), webSource({ url: "https://second.example", title: "Ranked second", text: distinct(cssText, "https://second.example") })];
         }
-        return [webSource({ url: "https://new.example", title: "Fresh page", text: cssText })];
+        return [webSource({ url: "https://new.example", title: "Fresh page", text: distinct(cssText, "https://new.example") })];
       },
     };
     captureRerankPools(() => 20);
@@ -2874,7 +2877,7 @@ describe("spec 017 — escalation pool union", () => {
     const search: SearchProvider = {
       async search(_query, context) {
         if (context?.maxCandidates === undefined) {
-          return [webSource({ url: "http://Shared.example/page/", title: "Shared", text: staleText }), webSource({ url: "https://other.example", title: "Other", text: cssText })];
+          return [webSource({ url: "http://Shared.example/page/", title: "Shared", text: staleText }), webSource({ url: "https://other.example", title: "Other", text: distinct(cssText, "https://other.example") })];
         }
         // Same page, different scheme and trailing slash — must normalize to one key.
         return [webSource({ url: "https://shared.example/page", title: "Shared", text: freshText })];
@@ -2912,11 +2915,11 @@ describe("spec 017 — escalation pool union", () => {
     const search: SearchProvider = {
       async search(_query, context) {
         if (context?.maxCandidates === undefined) {
-          return [webSource({ url: "https://mirror.example", title: "Mirror", text: netText }), webSource({ url: "https://keep.example", title: "Keep", text: cssText })];
+          return [webSource({ url: "https://mirror.example", title: "Mirror", text: distinct(netText, "https://mirror.example") }), webSource({ url: "https://keep.example", title: "Keep", text: distinct(cssText, "https://keep.example") })];
         }
         // Same URL comes back reproducing the submitted document, alongside one genuinely new page
         // — so the tier is not a no-op and the refusal is what has to keep Mirror out of the pool.
-        return [webSource({ url: "https://mirror.example", title: "Mirror", text: inputText }), webSource({ url: "https://fresh.example", title: "Fresh", text: cssText })];
+        return [webSource({ url: "https://mirror.example", title: "Mirror", text: inputText }), webSource({ url: "https://fresh.example", title: "Fresh", text: distinct(cssText, "https://fresh.example") })];
       },
     };
     const pools = captureRerankPools(() => 50);
@@ -2944,7 +2947,7 @@ describe("spec 017 — escalation pool union", () => {
     const search: SearchProvider = {
       async search(_query, context) {
         if (context?.maxCandidates === undefined) {
-          return [webSource({ url: "https://a.example", title: "A", text: cssText }), webSource({ url: "https://b.example", title: "B", text: netText })];
+          return [webSource({ url: "https://a.example", title: "A", text: distinct(cssText, "https://a.example") }), webSource({ url: "https://b.example", title: "B", text: distinct(netText, "https://b.example") })];
         }
         return [webSource({ url: "https://dead.example", title: "Dead", status: "unreachable", text: null })];
       },
@@ -2974,9 +2977,9 @@ describe("spec 017 — escalation pool union", () => {
     const search: SearchProvider = {
       async search(_query, context) {
         if (context?.maxCandidates === undefined) {
-          return [webSource({ url: "https://weak.example", title: "Weak", text: cssText }), webSource({ url: "https://strong.example", title: "Strong", text: netText })];
+          return [webSource({ url: "https://weak.example", title: "Weak", text: distinct(cssText, "https://weak.example") }), webSource({ url: "https://strong.example", title: "Strong", text: distinct(netText, "https://strong.example") })];
         }
-        return [webSource({ url: "https://n1.example", title: "N1", text: cssText }), webSource({ url: "https://n2.example", title: "N2", text: cssText }), webSource({ url: "https://n3.example", title: "N3", text: cssText })];
+        return [webSource({ url: "https://n1.example", title: "N1", text: distinct(cssText, "https://n1.example") }), webSource({ url: "https://n2.example", title: "N2", text: distinct(cssText, "https://n2.example") }), webSource({ url: "https://n3.example", title: "N3", text: distinct(cssText, "https://n3.example") })];
       },
     };
     let rerankCalls = 0;
@@ -3015,11 +3018,11 @@ describe("spec 017 — escalation pool union", () => {
 
     // 20 base pages > the cap of 15. Discovery order is deliberately the inverse of relevance:
     // page-0 ranks first (lexical 100) but scores 10; page-19 ranks last but scores 95.
-    const base = Array.from({ length: 20 }, (_, i) => webSource({ url: `https://p${i}.example`, title: `Page ${i}`, text: i % 2 === 0 ? cssText : netText }));
+    const base = Array.from({ length: 20 }, (_, i) => webSource({ url: `https://p${i}.example`, title: `Page ${i}`, text: distinct(i % 2 === 0 ? cssText : netText, `p${i}`) }));
     const search: SearchProvider = {
       async search(_query, context) {
         if (context?.maxCandidates === undefined) return base;
-        return [webSource({ url: "https://new.example", title: "Fresh", text: cssText })];
+        return [webSource({ url: "https://new.example", title: "Fresh", text: distinct(cssText, "https://new.example") })];
       },
     };
     const pools = captureRerankPools((t) => (t === "Page 0" ? 10 : t === "Page 19" ? 95 : 50));
@@ -3047,7 +3050,7 @@ describe("spec 017 — escalation pool union", () => {
     const store = new RedisGrounnelStore(new FakeRedisHashClient());
     const { id: auditId } = await store.createAudit({ text: "article", maxClaims: 100, claims: [{ id: claimId, text: CLAIM }], truncated: false });
 
-    const search = new FakeSearchProvider(new Map([[CLAIM, [webSource({ url: "https://a.example", title: "A", text: cssText }), webSource({ url: "https://b.example", title: "B", text: netText })]]]));
+    const search = new FakeSearchProvider(new Map([[CLAIM, [webSource({ url: "https://a.example", title: "A", text: distinct(cssText, "https://a.example") }), webSource({ url: "https://b.example", title: "B", text: distinct(netText, "https://b.example") })]]]));
     const pools = captureRerankPools(() => 50);
     provider.setResponseFn("You are a verification engine", (request) => {
       const ids = idsFromRequest(request);
@@ -3088,7 +3091,7 @@ describe("spec 017 — escalation pool union", () => {
     const claimId = uuid(1);
     const store = new RedisGrounnelStore(new FakeRedisHashClient());
     const { id: auditId } = await store.createAudit({ text: "article", maxClaims: 100, claims: [{ id: claimId, text: CLAIM }], truncated: false });
-    const search = new FakeSearchProvider(new Map([[CLAIM, [webSource({ url: "https://a.example", title: "A", text: cssText }), webSource({ url: "https://b.example", title: "B", text: netText })]]]));
+    const search = new FakeSearchProvider(new Map([[CLAIM, [webSource({ url: "https://a.example", title: "A", text: distinct(cssText, "https://a.example") }), webSource({ url: "https://b.example", title: "B", text: distinct(netText, "https://b.example") })]]]));
     let verifyCalls = 0;
     provider.setResponseFn("You are a verification engine", (request) => {
       verifyCalls++;

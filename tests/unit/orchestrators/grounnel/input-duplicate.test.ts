@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import {
   INPUT_DUPLICATE_THRESHOLD,
+  echoesInput,
   inputDuplicateScore,
   isInputDuplicate,
   shingles,
@@ -121,5 +122,17 @@ describe("isInputDuplicate", () => {
 
   it("uses 0.5 as the default threshold, the band the simulation returned", () => {
     expect(INPUT_DUPLICATE_THRESHOLD).toBe(0.5);
+  });
+});
+
+describe("echoesInput (spec 022)", () => {
+  it("is true for a sentence taken from the input, with spacing and punctuation differences", () => {
+    const sentence = "Investors demand higher compensation for holding long dated government securities this quarter .";
+    expect(echoesInput(sentence, ARTICLE)).toBe(true);
+  });
+
+  it("is false for an independent sentence and for one shorter than nine words", () => {
+    expect(echoesInput("Bond duration measures sensitivity to interest rate movements and varies widely by instrument.", ARTICLE)).toBe(false);
+    expect(echoesInput("Federal debt tops forty trillion dollars.", ARTICLE)).toBe(false);
   });
 });

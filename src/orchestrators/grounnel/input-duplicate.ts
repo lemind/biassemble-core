@@ -66,3 +66,19 @@ export function inputDuplicateScore(pageText: string, inputText: string): number
 export function isInputDuplicate(pageText: string, inputText: string, threshold = INPUT_DUPLICATE_THRESHOLD): boolean {
   return inputDuplicateScore(pageText, inputText) >= threshold;
 }
+
+/** Spec 022 — at least this share of a cited sentence's shingles found in the input marks it as the input itself (D035 §1). */
+export const INPUT_ECHO_THRESHOLD = 0.6;
+
+/** 9 words. Shorter text (a job title, "Vienna is the capital of Austria.") is common phrasing, never an echo (D035 §1). */
+const MIN_ECHO_SHINGLES = 5;
+
+/** Whether a cited sentence is the submitted text found online, which cannot corroborate it (D035 §1). */
+export function echoesInput(sentence: string, inputText: string): boolean {
+  const own = shingles(sentence);
+  if (own.size < MIN_ECHO_SHINGLES) return false;
+  const input = inputShingles(inputText);
+  let hits = 0;
+  for (const s of own) if (input.has(s)) hits++;
+  return hits / own.size >= INPUT_ECHO_THRESHOLD;
+}

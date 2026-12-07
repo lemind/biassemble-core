@@ -14,6 +14,7 @@ import {
   applyReasonConsistencyGate,
   applyReasonOrdinalGate,
   applyReasonYearGate,
+  applySelfSourceGate,
   applySubjectEntityGate,
   applyYearGate,
   composeUserFacingReason,
@@ -1931,6 +1932,8 @@ describe("implicit_negation window (spec 017 T036)", () => {
     citedPassageText: "",
     reasonSupportsVerdict: null,
     instanceAttribution: null,
+    citationTexts: [],
+    inputText: "",
   };
 
   // Asserted on the gate's own event, not the chain verdict: with evidence null, gate #1 correctly
@@ -2012,10 +2015,57 @@ describe("applyAcronymPresenceGate (spec 018 T001) — namesake evidence", () =>
     const result = runGateChain({
       verdict: "supported", reason: "The passage states that MNB connects customers to nail technicians.", evidence: mnbPassage.split(". ")[0],
       claimText: bmnlClaim, passageText: `${mnbPassage}\n\nResearch – BMNL Lab`, negationPassageText: mnbPassage, subjectEntity: "BMNL",
-      citedPassageText: mnbPassage, reasonSupportsVerdict: true, instanceAttribution: null,
+      citedPassageText: mnbPassage, reasonSupportsVerdict: true, instanceAttribution: null, citationTexts: [], inputText: "",
     });
     expect(result.verdict).toBe("unsupported");
     expect(result.gateEvents.some((e) => e.gate === "acronym_presence" && e.overridden)).toBe(true);
     expect(composeUserFacingReason("unsupported", result.gateEvents, 0, "The passage states MNB connects technicians.")).toMatch(/different organisation/);
+  });
+});
+
+describe("applySelfSourceGate (spec 022) — the claim's only evidence is the submitted text itself", () => {
+  // Production run, 2026-09-10: a pasted Cognition blog post, "supported" by the same post online.
+  const input = [
+    "Over the past few weeks, the Cognition research team and I have been optimizing our job scheduler to better use disaggregated compute.",
+    "As a proof of concept, and because I've enjoyed factoring numbers as a hobby for the past ten years or so, I drove a bevy of Devins to obtain a factorization of RSA-260.",
+    "RSA-260 (a 260 digit number) sets a new record for the largest publicly solved RSA Factoring Challenge problem.",
+  ].join(" ");
+  const echo = "As a proof of concept, and because I've enjoyed factoring numbers as a hobby for the past ten years or so, I drove a bevy of Devins to obtain a factorization of RSA-260 .";
+  const independent = "The RSA-260 challenge number was factored in 2026, according to the RSA Factoring Challenge records maintained by researchers.";
+  const gate = (verdict: Verdict, citationTexts: string[], inputText = input) => applySelfSourceGate({ verdict, citationTexts, inputText });
+
+  it("downgrades supported and partially_supported when every cited sentence echoes the input", () => {
+    expect(gate("supported", [echo])).toEqual({ verdict: "unsupported", overridden: true, reason: "citations_echo_input" });
+    expect(gate("partially_supported", [echo, echo]).verdict).toBe("unsupported");
+  });
+
+  it("keeps the verdict when at least one cited sentence is independent", () => {
+    expect(gate("supported", [echo, independent]).overridden).toBe(false);
+    expect(gate("supported", [independent]).overridden).toBe(false);
+  });
+
+  it("never touches contradicted or non-affirming verdicts", () => {
+    for (const v of ["contradicted", "unsupported", "unverifiable", "excluded"] as Verdict[]) expect(gate(v, [echo]).overridden).toBe(false);
+  });
+
+  it("abstains on short common sentences, no citations, or no input", () => {
+    // Production: "Vienna is the capital of Austria." cited verbatim by an unrelated page — common phrasing, not a copy.
+    expect(gate("supported", ["Vienna is the capital of Austria."], "Vienna is the capital of Austria. It hosts the UN.").overridden).toBe(false);
+    // Production: an 8-word job title on an independent board listing matched the input's wording.
+    expect(gate("supported", ["UH Interim Vice President for Research and Innovation"], "Chad B. Walton, the UH Interim Vice President for Research and Innovation, said so.").overridden).toBe(false);
+    expect(gate("supported", []).overridden).toBe(false);
+    expect(gate("supported", [echo], "").overridden).toBe(false);
+  });
+
+  it("the chain downgrades it, drops the evidence, and explains why", () => {
+    const result = runGateChain({
+      verdict: "supported", reason: "The passage states the author factored RSA-260.", evidence: echo,
+      claimText: "I drove a bevy of Devins to obtain a factorization of RSA-260.", passageText: echo, negationPassageText: echo, subjectEntity: "",
+      citedPassageText: echo, reasonSupportsVerdict: true, instanceAttribution: null, citationTexts: [echo], inputText: input,
+    });
+    expect(result.verdict).toBe("unsupported");
+    expect(result.evidence).toBeNull();
+    expect(result.gateEvents.find((e) => e.gate === "self_source")).toMatchObject({ overridden: true, reason: "citations_echo_input" });
+    expect(composeUserFacingReason("unsupported", result.gateEvents, 0, "The passage states the author factored RSA-260.")).toMatch(/copies of the text you submitted/);
   });
 });

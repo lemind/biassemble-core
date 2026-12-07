@@ -3,6 +3,7 @@
 import { CONTRADICTION_LANGUAGE_RE, NEGATED_CONTRADICTION_RE } from "../audit/verify-reconcilers.js";
 import { extractKeyTerms, scoreKeyTermMatches } from "../../lib/claim-terms.js";
 import { containsNegationCue, type Verdict } from "./gates-shared.js";
+import { echoesInput } from "./input-duplicate.js";
 
 export interface ReasonConsistencyInput {
   verdict: Verdict;
@@ -287,4 +288,28 @@ export function applyAcronymPresenceGate(input: AcronymPresenceInput): AcronymPr
   };
   if (!acronyms.some(isAbsent)) return noop;
   return { verdict: "unsupported", overridden: true, reason: "acronym_absent_from_passages" };
+}
+
+export interface SelfSourceInput {
+  verdict: Verdict;
+  // The sentences VERIFY cited, verbatim from the pooled pages.
+  citationTexts: string[];
+  // The submitted document; "" abstains.
+  inputText: string;
+}
+
+export interface SelfSourceResult {
+  verdict: Verdict;
+  overridden: boolean;
+  reason: "citations_echo_input" | null;
+}
+
+/** Spec 022 — every cited sentence is the submitted text found online, so the claim cites itself.
+ * Downgrade-only; one independent sentence keeps the verdict (D035 §1). */
+export function applySelfSourceGate(input: SelfSourceInput): SelfSourceResult {
+  const noop = { verdict: input.verdict, overridden: false, reason: null } as const;
+  if (input.verdict !== "supported" && input.verdict !== "partially_supported") return noop;
+  if (!input.inputText.trim() || input.citationTexts.length === 0) return noop;
+  if (!input.citationTexts.every((t) => echoesInput(t, input.inputText))) return noop;
+  return { verdict: "unsupported", overridden: true, reason: "citations_echo_input" };
 }
