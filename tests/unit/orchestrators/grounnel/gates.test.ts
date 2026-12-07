@@ -1932,7 +1932,7 @@ describe("implicit_negation window (spec 017 T036)", () => {
     citedPassageText: "",
     reasonSupportsVerdict: null,
     instanceAttribution: null,
-    citationTexts: [],
+    citations: [],
     inputText: "",
   };
 
@@ -2015,7 +2015,7 @@ describe("applyAcronymPresenceGate (spec 018 T001) — namesake evidence", () =>
     const result = runGateChain({
       verdict: "supported", reason: "The passage states that MNB connects customers to nail technicians.", evidence: mnbPassage.split(". ")[0],
       claimText: bmnlClaim, passageText: `${mnbPassage}\n\nResearch – BMNL Lab`, negationPassageText: mnbPassage, subjectEntity: "BMNL",
-      citedPassageText: mnbPassage, reasonSupportsVerdict: true, instanceAttribution: null, citationTexts: [], inputText: "",
+      citedPassageText: mnbPassage, reasonSupportsVerdict: true, instanceAttribution: null, citations: [], inputText: "",
     });
     expect(result.verdict).toBe("unsupported");
     expect(result.gateEvents.some((e) => e.gate === "acronym_presence" && e.overridden)).toBe(true);
@@ -2032,7 +2032,9 @@ describe("applySelfSourceGate (spec 022) — the claim's only evidence is the su
   ].join(" ");
   const echo = "As a proof of concept, and because I've enjoyed factoring numbers as a hobby for the past ten years or so, I drove a bevy of Devins to obtain a factorization of RSA-260 .";
   const independent = "The RSA-260 challenge number was factored in 2026, according to the RSA Factoring Challenge records maintained by researchers.";
-  const gate = (verdict: Verdict, citationTexts: string[], inputText = input) => applySelfSourceGate({ verdict, citationTexts, inputText });
+  // Each cited sentence from its own page unless a test says otherwise.
+  const gate = (verdict: Verdict, texts: string[], inputText = input) =>
+    applySelfSourceGate({ verdict, citations: texts.map((text, i) => ({ source: String.fromCharCode(65 + i), text })), inputText });
 
   it("downgrades supported and partially_supported when every cited sentence echoes the input", () => {
     expect(gate("supported", [echo])).toEqual({ verdict: "unsupported", overridden: true, reason: "citations_echo_input" });
@@ -2042,6 +2044,13 @@ describe("applySelfSourceGate (spec 022) — the claim's only evidence is the su
   it("keeps the verdict when at least one cited sentence is independent", () => {
     expect(gate("supported", [echo, independent]).overridden).toBe(false);
     expect(gate("supported", [independent]).overridden).toBe(false);
+  });
+
+  it("a short sentence from the same echoing page does not keep the verdict; from another page it does", () => {
+    const short = "He began in 2025.";
+    const cite = (pairs: [string, string][]) => applySelfSourceGate({ verdict: "supported", citations: pairs.map(([source, text]) => ({ source, text })), inputText: input });
+    expect(cite([["A", echo], ["A", short]]).overridden).toBe(true);
+    expect(cite([["A", echo], ["B", short]]).overridden).toBe(false);
   });
 
   it("never touches contradicted or non-affirming verdicts", () => {
@@ -2061,7 +2070,7 @@ describe("applySelfSourceGate (spec 022) — the claim's only evidence is the su
     const result = runGateChain({
       verdict: "supported", reason: "The passage states the author factored RSA-260.", evidence: echo,
       claimText: "I drove a bevy of Devins to obtain a factorization of RSA-260.", passageText: echo, negationPassageText: echo, subjectEntity: "",
-      citedPassageText: echo, reasonSupportsVerdict: true, instanceAttribution: null, citationTexts: [echo], inputText: input,
+      citedPassageText: echo, reasonSupportsVerdict: true, instanceAttribution: null, citations: [{ source: "A", text: echo }], inputText: input,
     });
     expect(result.verdict).toBe("unsupported");
     expect(result.evidence).toBeNull();

@@ -3,7 +3,7 @@
 import { CONTRADICTION_LANGUAGE_RE, NEGATED_CONTRADICTION_RE } from "../audit/verify-reconcilers.js";
 import { extractKeyTerms, scoreKeyTermMatches } from "../../lib/claim-terms.js";
 import { containsNegationCue, type Verdict } from "./gates-shared.js";
-import { echoesInput } from "./input-duplicate.js";
+import { echoesInput, isEchoJudgeable } from "./input-duplicate.js";
 
 export interface ReasonConsistencyInput {
   verdict: Verdict;
@@ -292,8 +292,8 @@ export function applyAcronymPresenceGate(input: AcronymPresenceInput): AcronymPr
 
 export interface SelfSourceInput {
   verdict: Verdict;
-  // The sentences VERIFY cited, verbatim from the pooled pages.
-  citationTexts: string[];
+  // The sentences VERIFY cited, verbatim, with the label of the pooled page each came from.
+  citations: { source: string; text: string }[];
   // The submitted document; "" abstains.
   inputText: string;
 }
@@ -309,7 +309,11 @@ export interface SelfSourceResult {
 export function applySelfSourceGate(input: SelfSourceInput): SelfSourceResult {
   const noop = { verdict: input.verdict, overridden: false, reason: null } as const;
   if (input.verdict !== "supported" && input.verdict !== "partially_supported") return noop;
-  if (!input.inputText.trim() || input.citationTexts.length === 0) return noop;
-  if (!input.citationTexts.every((t) => echoesInput(t, input.inputText))) return noop;
+  if (!input.inputText.trim()) return noop;
+  const echoPages = new Set(input.citations.filter((c) => echoesInput(c.text, input.inputText)).map((c) => c.source));
+  if (echoPages.size === 0) return noop;
+  // A sentence too short to judge is independent unless its own page also echoes the input (D035 §1).
+  const independent = input.citations.some((c) => !echoesInput(c.text, input.inputText) && (isEchoJudgeable(c.text) || !echoPages.has(c.source)));
+  if (independent) return noop;
   return { verdict: "unsupported", overridden: true, reason: "citations_echo_input" };
 }

@@ -10,7 +10,9 @@ calls a model, and both can only lower a verdict to "No evidence found" (Cardina
 
 A supported or partially supported verdict is downgraded to `unsupported` when **every** cited
 sentence echoes the submitted text: at least 60% of the sentence's 5-word shingles are in the input.
-One independent sentence keeps the verdict.
+One independent sentence keeps the verdict. A sentence too short to judge (below the minimum below)
+counts as independent only when it comes from a page with no echoed citation: a short line from
+the same copy is still the copy (review, 2026-12-07).
 
 Why not widen G1 (spec 015) instead: G1 scores the fraction of a *page* found in the input, which is
 right for full reposts but misses the common case, a user pasting part of a longer page. The
@@ -49,8 +51,11 @@ when it would show the judge almost nothing new. The first version measured the 
 the larger, which drops a fact-check that quotes a hoax in full and adds its rebuttal, losing the
 contradicting evidence, and drops a press release that a longer article quotes. Both are measured on `buildPassageSentences(claim, page)`, the sentences VERIFY itself
 reads, so the census below measures exactly what runs. The copy stays in the claim's list of pages
-found; it just is not judged a second time. New pages are checked before carried ones, so a tier
-whose new pages are all copies of carried ones stays the no-op spec 017 requires.
+found; it just is not judged a second time. Carried pages are kept first, without being compared
+to each other (they were filtered when first pooled), so a new repost of a carried page is the
+copy: a tier whose new pages all repost carried ones stays the no-op spec 017 requires, and the
+carried original, already ranked and possibly cited, is never swapped for it (review, 2026-12-07).
+Each page's shingle set is built once per page object, so a carried page is not re-split per tier.
 
 Census: 28,148 page pairs in the same claim pools, 96% overlapping under 0.1. Real reposts measure
 0.9 or more (NPR member stations 0.99, KRDO and KVIA 0.97, Medium and Towards Data Science 0.91).

@@ -554,20 +554,25 @@ export class GrounnelPipelineService {
       okSources = kept;
     }
 
-    // spec 017 T005 — new ∪ carried, deduped by normalized URL, newer wins. Carried pages skip the
-    // duplicate check; the body they carry is the body that already passed it (plan.md § Design).
+    // spec 017 T005 — new ∪ carried, deduped by normalized URL, newer wins. Carried pages skip G1;
+    // the body they carry already passed it (plan.md § Design).
     const pool: ScoredSource[] = [];
     const seen = new Set<string>();
-    // Spec 022 — a page carrying the same text as a better-ranked one is the same source (D035 §2).
+    // Spec 022 — carried pages are kept first, so a new repost of one is the copy, not the original (D035 §2).
     const copies = new CopyDetector(claim.text);
     const copyUrls: string[] = [];
+    const newKeys = new Set(okSources.map((s) => normalizeUrlKey(s.url)));
+    for (const c of carried ?? []) {
+      const key = normalizeUrlKey(c.source.url);
+      if (!newKeys.has(key) && !refusedKeys.has(key)) copies.keep(c.source);
+    }
     // Review finding — dedup NEW against itself too: fetchCandidate returns the post-redirect url,
     // so two discovery candidates can resolve to one page and eat two of the three VERIFY slots.
     okSources.forEach((source, i) => {
       const key = normalizeUrlKey(source.url);
       if (seen.has(key)) return;
       seen.add(key);
-      if (copies.isCopy(source.text!)) {
+      if (copies.isCopy(source)) {
         copyUrls.push(source.url);
         return;
       }
@@ -579,14 +584,10 @@ export class GrounnelPipelineService {
       const key = normalizeUrlKey(c.source.url);
       if (seen.has(key) || refusedKeys.has(key)) continue;
       seen.add(key);
-      if (copies.isCopy(c.source.text!)) {
-        copyUrls.push(c.source.url);
-        continue;
-      }
       pool.push(c);
     }
     if (copyUrls.length > 0) {
-      logger.info({ module: MODULE, operation: "resolveEvidence", claimId: claim.id, copies: copyUrls }, "Counted pages that copy a better-ranked page as one source (spec 022)");
+      logger.info({ module: MODULE, operation: "resolveEvidence", claimId: claim.id, copies: copyUrls }, "Left out new pages that copy a page already in the pool (spec 022)");
     }
 
     if (pool.length === 0) {
@@ -1148,7 +1149,7 @@ export class GrounnelPipelineService {
           citedPassageText: citedPassageText(citationsBeforeGates, item.passages),
           reasonSupportsVerdict: consistencyMap.get(result.id) ?? null,
           instanceAttribution: attributionMap.get(result.id) ?? null,
-          citationTexts: citationsBeforeGates.map((c) => c.text),
+          citations: citationsBeforeGates,
           inputText: inputText ?? "",
         });
         let chain = firstPass;
@@ -1185,7 +1186,7 @@ export class GrounnelPipelineService {
               reasonSupportsVerdict: null,
               // Reused, not re-called: this answer depends only on claim + passages, neither of which a retry changes.
               instanceAttribution: attributionMap.get(result.id) ?? null,
-              citationTexts: retried.citations.map((c) => c.text),
+              citations: citationsBeforeGates,
               inputText: inputText ?? "",
             });
             // Reviewed finding: concatenate, don't replace — the original self-inconsistent pass

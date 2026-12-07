@@ -2963,6 +2963,36 @@ describe("spec 017 — escalation pool union", () => {
     expect(pools[1]!.sort()).toEqual(["Fresh", "Keep"]);
   });
 
+  it("spec 022: a tier whose only new page reposts a carried one is a no-op, and the carried original stays", async () => {
+    const claimId = uuid(1);
+    const store = new RedisGrounnelStore(new FakeRedisHashClient());
+    const { id: auditId } = await store.createAudit({ text: "article", maxClaims: 100, claims: [{ id: claimId, text: CLAIM }], truncated: false });
+    const original = distinct(cssText, "https://a.example");
+
+    const search: SearchProvider = {
+      async search(_query, context) {
+        if (context?.maxCandidates === undefined) {
+          return [webSource({ url: "https://a.example", title: "Original", text: original }), webSource({ url: "https://b.example", title: "B", text: distinct(netText, "https://b.example") })];
+        }
+        return [webSource({ url: "https://wire.example", title: "Repost", text: original })];
+      },
+    };
+    const pools = captureRerankPools(() => 50);
+    let verifyCalls = 0;
+    provider.setResponseFn("You are a verification engine", (request) => {
+      verifyCalls++;
+      return { results: idsFromRequest(request).map((id) => ({ id, verdict: "unsupported", evidenceCitations: [], reason: "r", confidence: 0.5 })) };
+    });
+
+    const service = new GrounnelPipelineService(search, provider, new PromptRegistry(), store, new NoopGrounnelHistoryStore(), new NoopGrounnelLlmCallStore(), new NoopGrounnelGateEventStore());
+    await service.run(auditId, [{ id: claimId, text: CLAIM }]);
+
+    // The repost adds nothing: no re-rank, no re-VERIFY, and the original is never swapped for it.
+    expect(pools.length).toBe(1);
+    expect(pools[0]).toContain("Original");
+    expect(verifyCalls).toBe(1);
+  });
+
   it("treats a tier that found no new usable source as a no-op instead of re-verifying the carried pool", async () => {
     const claimId = uuid(1);
     const store = new RedisGrounnelStore(new FakeRedisHashClient());

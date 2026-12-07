@@ -1,6 +1,9 @@
 import { describe, it, expect } from "vitest";
 import { COPY_THRESHOLD, CopyDetector, copyShare } from "../../../../src/orchestrators/grounnel/source-copies.js";
 import { shingles } from "../../../../src/orchestrators/grounnel/input-duplicate.js";
+import type { SearchPassage } from "../../../../src/providers/search/search-provider.js";
+
+const page = (text: string): SearchPassage => ({ url: "https://example.com", title: "t", domain: "example.com", status: "ok", text });
 
 // Production run, 2026-12-04: one 2004 Guardian story, also reposted by History News Network.
 const CLAIM = "Barbary pirates captured hundreds of thousands of white slaves from across Europe.";
@@ -38,17 +41,23 @@ describe("copyShare", () => {
 describe("CopyDetector", () => {
   it("keeps the first page of a group of copies and every independent page", () => {
     const detector = new CopyDetector(CLAIM);
-    expect([GUARDIAN, REPOST, WIKIPEDIA, GUARDIAN].map((t) => detector.isCopy(t))).toEqual([false, true, false, true]);
+    expect([GUARDIAN, REPOST, WIKIPEDIA, GUARDIAN].map((t) => detector.isCopy(page(t)))).toEqual([false, true, false, true]);
   });
 
   it("keeps a rebuttal that quotes an earlier page and adds its own text", () => {
     const detector = new CopyDetector(CLAIM);
-    expect([GUARDIAN, FACT_CHECK].map((t) => detector.isCopy(t))).toEqual([false, false]);
+    expect([GUARDIAN, FACT_CHECK].map((t) => detector.isCopy(page(t)))).toEqual([false, false]);
   });
 
   it("keeps a page too short to compare", () => {
     const detector = new CopyDetector(CLAIM);
-    expect(detector.isCopy("Barbary pirates.")).toBe(false);
-    expect(detector.isCopy("Barbary pirates.")).toBe(false);
+    expect(detector.isCopy(page("Barbary pirates."))).toBe(false);
+    expect(detector.isCopy(page("Barbary pirates."))).toBe(false);
+  });
+
+  it("a page kept without checking still makes a later copy of it a copy", () => {
+    const detector = new CopyDetector(CLAIM);
+    detector.keep(page(GUARDIAN));
+    expect(detector.isCopy(page(REPOST))).toBe(true);
   });
 });

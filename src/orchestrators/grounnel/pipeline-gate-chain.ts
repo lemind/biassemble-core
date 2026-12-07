@@ -44,7 +44,7 @@ export interface GateChainInput {
   // Same threading, spec 013 T21 — the passage-grounded checker's answer for this claim, or null.
   instanceAttribution: InstanceAttribution | null;
   // Spec 022 — the cited sentences and the submitted document, for the self-source gate (D035 §1).
-  citationTexts: string[];
+  citations: { source: string; text: string }[];
   inputText: string;
 }
 
@@ -156,7 +156,7 @@ export function runGateChain(input: GateChainInput): GateChainResult {
   if (acronym.overridden) evidence = null;
 
   // Self-source (spec 022) — downgrade-only like acronym, and before the floor for the same reason.
-  const selfSource = applySelfSourceGate({ verdict, citationTexts: input.citationTexts, inputText: input.inputText });
+  const selfSource = applySelfSourceGate({ verdict, citations: input.citations, inputText: input.inputText });
   gateEvents.push({ gate: "self_source", verdictBefore: verdict, verdictAfter: selfSource.verdict, overridden: selfSource.overridden, reason: selfSource.reason });
   verdict = selfSource.verdict;
   if (selfSource.overridden) evidence = null;
