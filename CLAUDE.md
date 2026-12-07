@@ -1,5 +1,13 @@
 <!-- SPECKIT START -->
-**Active plan**: feature 020 — three providers (Gemini, DeepSeek, Qwen) and bring-your-own key.
+**Active plan**: feature 022 — independent sources. A copy of the claim is not evidence: the
+self-source gate refuses support whose every cited sentence is the submitted text, and pages that
+copy each other count as one source. Phase 2 (one shared original, a VERIFY prompt change) waits
+for a paid eval. Decisions: `docs/decisions/035-independent-sources.md`.
+
+- specs/022-independent-sources/spec.md — feature specification
+- specs/022-independent-sources/tasks.md — task breakdown
+
+Prior: feature 020 — three providers (Gemini, DeepSeek, Qwen) and bring-your-own key.
 Spec, plan, and tasks written. A visitor with no own key stays on Gemini, with no picker. The site
 can also run Gemini, Qwen, or DeepSeek on its own keys, and that choice is hidden because it is
 paid by the site. An own key selects Gemini, Qwen, or DeepSeek. No comparison feature in this
