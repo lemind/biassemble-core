@@ -32,14 +32,18 @@ treated as evidence, and that the judging model reads copies as agreement.
 
 - **FR-001** A supported or partially supported verdict whose every cited sentence is the submitted
   text (at least 60% of its 5-word sequences found in the input, and at least 9 words long) is
-  downgraded to unsupported ("No evidence found"), with a reason saying the only backing was a copy
-  of the submitted text and that this is not a finding that the claim is false.
+  downgraded to unsupported ("No evidence found"), with a reason saying the only backing found is
+  the same text the user submitted and that this is not a finding that the claim is false. The
+  wording must stay true when the cited page is the original the user quoted.
 - **FR-002** One independent cited sentence keeps the verdict.
 - **FR-003** The downgrade never produces "contradicted" and never touches a verdict that is not an
   affirmation (Cardinal Rule).
-- **FR-004** Pages whose claim-relevant text is mostly the same (at least 60% of the smaller page's
-  5-word sequences in the larger) count as one source: the better-ranked page is judged, the copies
-  are not sent to the judge. They still appear in the claim's list of pages found.
+- **FR-004** A page whose claim-relevant text is at least 80% already in a page kept earlier counts
+  as a copy and is not sent to the judge. A page that adds a fifth or more of its own text (a
+  rebuttal quoting a hoax, a primary source) is never dropped.
+- **FR-004b** Before judging, page sentences that are verbatim copies of the input (90% or more, 9
+  words or longer) are removed, so the judge reads what the page adds. A page left empty is refused
+  like the input-duplicate filter.
 - **FR-005** Both rules are deterministic and cost no model call.
 - **FR-006** Each downgrade is recorded as a gate event, so its rate can be queried.
 
@@ -54,5 +58,7 @@ it ships, and that eval costs money: it waits for an explicit go.
 
 - Replayed on production since 2026-09-06: the self-source rule downgrades only claims whose cited
   sentences are the submitted text. Measured: 10 claims in 6 runs, all self-sourced, 0 independent.
-- The Barbary pool is judged on three pages, not five.
+- Real reposts (0.9+) collapse; no page adding 20%+ of its own text is dropped. The Barbary
+  Guardian copies stay separate (their excerpts differ by more than a fifth); that run's real
+  problem is the shared original of Phase 2.
 - No existing behaviour changes for claims with an independent cited sentence.

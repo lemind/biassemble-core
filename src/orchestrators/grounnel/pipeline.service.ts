@@ -5,7 +5,8 @@ import { logger } from "../../observability/logger.js";
 import { callLlmForJson } from "../llm-json-call.js";
 import { hasSubjectEntity, isPassageRelevant } from "./passage-filter.js";
 import { buildPassageSentences, buildPassageSentencesMulti, resolveEvidenceFromCitations, type PassageSentence } from "./passage-sentences.js";
-import { clearInputShingleCache, isInputDuplicate } from "./input-duplicate.js";
+import { clearInputShingleCache, isInputDuplicate, stripInputEchoes } from "./input-duplicate.js";
+import { SAME_AS_INPUT_REASON } from "./gates-reason-grounded.js";
 import { CopyDetector } from "./source-copies.js";
 import { composeUserFacingReason, evidenceMatchesPassage, rewriteUngroundedAffirmativeReason, type InstanceAttribution } from "./gates.js";
 import { runGateChain, type Diagnostic } from "./pipeline-gate-chain.js";
@@ -129,8 +130,7 @@ const NEGATION_GATE_PASSAGES = 3;
 // D032 §5/T7 — states both that evidence is missing AND that this isn't a falsehood finding (SC-2).
 const NO_EVIDENCE_REASON =
   "No relevant source found for this claim. This is not a finding that the claim is false — it means no supporting or refuting evidence was located.";
-const INPUT_DUPLICATE_ONLY_REASON =
-  "The only sources found for this claim were copies of the text you submitted, so they cannot corroborate it. This is not a finding that the claim is false.";
+const INPUT_DUPLICATE_ONLY_REASON = SAME_AS_INPUT_REASON;
 const TAVILY_RATE_LIMITED_REASON = "This claim could not be checked right now — our search provider's rate limit was reached. Try again later.";
 
 /** Per-claim loop: search -> gate #4 -> VERIFY (batched) -> gates #1/#2 -> store (D019 §1, T010). No-evidence claims skip VERIFY (cost saving, §4.1). Gemini/Tavily rate limits get distinct messages. */
@@ -533,17 +533,25 @@ export class GrounnelPipelineService {
     // test: a syndicated wire republication or an essay-mill mirror corroborates nothing, it IS the
     // claim. Runs before rerank so the duplicate costs neither a rerank nor a VERIFY slot.
     if (inputText?.trim()) {
-      const kept = okSources.filter((s) => !isInputDuplicate(s.text!, inputText));
+      // Spec 022 — then drop the page's verbatim copies of the input; a page left empty is refused like G1 (D035 §3).
+      const kept = okSources
+        .filter((s) => !isInputDuplicate(s.text!, inputText))
+        .map((s) => {
+          const text = stripInputEchoes(s.text!, inputText);
+          return text === s.text ? s : { ...s, text };
+        })
+        .filter((s) => s.text?.trim());
       everyNewSourceWasDuplicate = kept.length === 0 && okSources.length > 0;
       if (kept.length !== okSources.length) {
-        const dropped = okSources.filter((s) => !kept.includes(s));
+        const keptUrls = new Set(kept.map((s) => s.url));
+        const dropped = okSources.filter((s) => !keptUrls.has(s.url));
         for (const s of dropped) refusedKeys.add(normalizeUrlKey(s.url));
         logger.info(
           { module: MODULE, operation: "resolveEvidence", claimId: claim.id, dropped: dropped.map((s) => s.url) },
-          "Refused source(s) that reproduce the input document (G1 input-duplicate)"
+          "Refused source(s) that reproduce the input document (G1 input-duplicate, spec 022 echo strip)"
         );
-        okSources = kept;
       }
+      okSources = kept;
     }
 
     // spec 017 T005 — new ∪ carried, deduped by normalized URL, newer wins. Carried pages skip the

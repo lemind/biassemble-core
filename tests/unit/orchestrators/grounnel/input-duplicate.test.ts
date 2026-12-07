@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import {
   INPUT_DUPLICATE_THRESHOLD,
   echoesInput,
+  stripInputEchoes,
   inputDuplicateScore,
   isInputDuplicate,
   shingles,
@@ -134,5 +135,20 @@ describe("echoesInput (spec 022)", () => {
   it("is false for an independent sentence and for one shorter than nine words", () => {
     expect(echoesInput("Bond duration measures sensitivity to interest rate movements and varies widely by instrument.", ARTICLE)).toBe(false);
     expect(echoesInput("Federal debt tops forty trillion dollars.", ARTICLE)).toBe(false);
+  });
+});
+
+describe("stripInputEchoes (spec 022)", () => {
+  const copied = "Investors demand higher compensation for holding long dated government securities this quarter.";
+  const own = "Bond duration measures sensitivity to interest rate movements and varies widely by instrument.";
+
+  it("removes the input's own sentences and keeps what the page adds", () => {
+    expect(stripInputEchoes(`${copied} ${own}`, ARTICLE)).toBe(own);
+  });
+
+  it("keeps a sentence that quotes the input and adds a rebuttal, and returns untouched text as is", () => {
+    const rebuttal = "Analysts say the claim that investors demand higher compensation for holding long dated government securities is not supported by auction data.";
+    expect(stripInputEchoes(`${rebuttal} ${own}`, ARTICLE)).toBe(`${rebuttal} ${own}`);
+    expect(stripInputEchoes(INDEPENDENT, ARTICLE)).toBe(INDEPENDENT);
   });
 });

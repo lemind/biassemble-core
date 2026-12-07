@@ -1,8 +1,8 @@
 # D035 — Independent sources
 
-Status: **§1 and §2 implemented; §3 open.** Spec: `specs/022-independent-sources/`.
+Status: **§1–§3 implemented; §4 open.** Spec: `specs/022-independent-sources/`.
 
-A copy of the claim is not evidence for the claim. Two deterministic rules enforce that; neither
+A copy of the claim is not evidence for the claim. Three deterministic rules enforce that; neither
 calls a model, and both can only lower a verdict to "No evidence found" (Cardinal Rule: never a new
 "contradicted").
 
@@ -29,27 +29,52 @@ Innovation"). The shortest real echo in the census is 9 words. Shorter sentences
 the capital of Austria." are common phrasing and never count as an echo.
 
 The gate sits after `acronym_presence` and before the affirmation floor, like the acronym gate, and
-nulls the evidence when it fires. The user-facing reason matches G1's refusal, which is the same
-finding. A downgraded claim is unresolved, so escalation may still find an independent source.
+nulls the evidence when it fires. A downgraded claim is unresolved, so escalation may still find an
+independent source. Since §3 removes verbatim copies before judging, the gate is now the backstop
+for near-copies (0.6–0.9).
+
+The echo cannot tell "the page copied the input" from "the input copied the page": when a user
+pastes a Wikipedia paragraph or quotes a Senate transcript, the cited page is the original, not a
+copy. It is still not independent: matching a text to its own source shows the quote is faithful,
+not that what it says is true. So the downgrade stands, and the wording is true in both cases. The
+reason, shared with G1's refusal, says the only backing found "is the same text you submitted"; it
+never calls the page a copy.
 
 ## §2. Copies count as one source
 
-While the pool for VERIFY is built, a page whose claim-relevant text is mostly another better-ranked
-page's text is left out. "Mostly": at least 60% of the smaller page's 5-word shingles are in the
-larger. Both are measured on `buildPassageSentences(claim, page)`, the sentences VERIFY itself
+While the pool for VERIFY is built, a page whose claim-relevant text is mostly already in a page
+kept earlier is left out. "Mostly": at least 80% of the candidate page's own 5-word shingles are in
+the kept page. The measure is directional on purpose (review, 2026-12-07): a page is dropped only
+when it would show the judge almost nothing new. The first version measured the smaller page inside
+the larger, which drops a fact-check that quotes a hoax in full and adds its rebuttal, losing the
+contradicting evidence, and drops a press release that a longer article quotes. Both are measured on `buildPassageSentences(claim, page)`, the sentences VERIFY itself
 reads, so the census below measures exactly what runs. The copy stays in the claim's list of pages
 found; it just is not judged a second time. New pages are checked before carried ones, so a tier
 whose new pages are all copies of carried ones stays the no-op spec 017 requires.
 
-Census: 28,148 page pairs in the same claim pools. 96% overlap under 0.1. From 0.6 up, nearly every
-pair is a real copy: NPR member stations running one story, wire reposts, Medium and Towards Data
-Science, one paper on arXiv, ICML and Hugging Face, a press release and the news sites that ran it,
-publishers' blurbs on book shops, the Guardian and History News Network (0.64). Below 0.6 sit shared
-site templates and loosely related pages. Replay: 107 of 6,078 pages count as copies, in 82 of 1,399
-claims. In the Barbary run the two Guardian URLs collapse into the HNN repost: three pages judged,
-not five.
+Census: 28,148 page pairs in the same claim pools, 96% overlapping under 0.1. Real reposts measure
+0.9 or more (NPR member stations 0.99, KRDO and KVIA 0.97, Medium and Towards Data Science 0.91).
+Replay at 0.8: 45 of 6,078 pages count as copies (0.6 would drop 81, and a rebuttal that is 62%
+quote). The 0.8 bar keeps any page that adds a fifth of its own text.
 
-## §3. Shared original — open
+Cost: the Barbary run's Guardian copies no longer collapse. Their excerpts differ by page extras
+(other sentences, comments) by more than a fifth, so each still shows the judge something new.
+Collapsing them would need a looser bar that also drops rebuttals. Their real problem, one shared
+original, is §4's.
+
+## §3. Verbatim copies of the input are removed before judging
+
+Claims are extracted from the input, so a page's copied sentences are its best key-term matches.
+They fill the slice VERIFY reads and win its citations over an independent sentence on the same
+page; the §1 gate then downgrades, and each escalation tier re-cites the same copies. So after G1,
+every page sentence that is at least 90% the input (5-word shingles, 9 words or more) is removed
+from the page text; a page left with nothing is refused like G1.
+
+Census over 81,287 stored page sentences: 563 measure 1.0 against their run's input, 4 fall in
+0.9–1.0, and sentences that quote the input to rebut it sit far lower (0.66 and under). At 0.9 only
+verbatim copies go; a rebuttal quoting the claim keeps its added words and stays.
+
+## §4. Shared original — open
 
 Distinct pages can rest on one original: both Wikipedia pages in the Barbary run cite one
 historian's estimate, and one says it is disputed. No deterministic rule sees that. It belongs in

@@ -140,7 +140,31 @@ describe("GrounnelPipelineService (T010)", () => {
     expect(provider.getCallCount()).toBe(0);
     // Review finding: the generic "no relevant source found" would be false here — sources WERE
     // found and refused. The user is told which of the two actually happened.
-    expect(claim.reason).toContain("copies of the text you submitted");
+    expect(claim.reason).toContain("same text you submitted");
+  });
+
+  it("spec 022: the judge never sees a page's verbatim copy of the input, only what the page adds", async () => {
+    const claimId = uuid(1);
+    const claimText = "The museum reopened in March 2026 after a two year renovation.";
+    const echo = "The city museum finally reopened to visitors in March 2026 after a two year renovation of its galleries.";
+    const article = `${echo} Local residents queued outside the doors from early morning to see the new exhibits.`;
+    const independent = "City records show the renovated museum building was handed back to the trust in February 2026.";
+    // A long original page: G1 keeps it (most of it is not the input), so only the copied sentence must go.
+    const page = [echo, independent, "The galleries now hold a new collection of regional paintings and ceramics from the last century.", "Admission remains free for children under twelve and for students with a valid card at the desk."].join("\n");
+    const store = new RedisGrounnelStore(new FakeRedisHashClient());
+    const { id: auditId } = await store.createAudit({ text: article, maxClaims: 100, claims: [{ id: claimId, text: claimText }], truncated: false });
+    const search = new FakeSearchProvider(new Map([[claimText, [webSource({ url: "https://museum.example/news", text: page })]]]));
+    let verifyPrompt = "";
+    provider.setResponseFn("You are a verification engine", (request) => {
+      verifyPrompt = request.system + request.user;
+      return { results: idsFromRequest(request).map((id) => ({ id, verdict: "unsupported", evidenceCitations: [], reason: "r", confidence: 0.9 })) };
+    });
+    const service = new GrounnelPipelineService(search, provider, new PromptRegistry(), store, new NoopGrounnelHistoryStore(), new NoopGrounnelLlmCallStore(), new NoopGrounnelGateEventStore());
+
+    await service.run(auditId, [{ id: claimId, text: claimText }], "defaultFlow", article);
+
+    expect(verifyPrompt).toContain(independent);
+    expect(verifyPrompt).not.toContain(echo);
   });
 
   it("keeps a genuinely independent source when the input text is supplied (G1 does not over-fire)", async () => {

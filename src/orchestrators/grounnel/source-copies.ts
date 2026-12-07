@@ -4,19 +4,18 @@
 import { shingles } from "./input-duplicate.js";
 import { buildPassageSentences } from "./passage-sentences.js";
 
-/** Share of the smaller page's shingles found in the larger one. Copies measured 0.6-1.0; distinct pages mostly <0.3. */
-export const COPY_THRESHOLD = 0.6;
+/** A page is a copy when at least this share of its own text is already in a kept page; a page adding 20%+ stays (D035 §2). */
+export const COPY_THRESHOLD = 0.8;
 
 /** Too little text to tell a copy from a shared headline. */
 const MIN_SHINGLES = 8;
 
-/** Fraction of the smaller set contained in the larger. 0 when either is too small to judge. */
-export function copyScore(a: Set<string>, b: Set<string>): number {
-  if (a.size < MIN_SHINGLES || b.size < MIN_SHINGLES) return 0;
-  const [small, large] = a.size <= b.size ? [a, b] : [b, a];
+/** Share of `page` already in `kept`. Directional: a page that adds its own text (a rebuttal quoting a hoax) scores low. */
+export function copyShare(page: Set<string>, kept: Set<string>): number {
+  if (page.size < MIN_SHINGLES || kept.size < MIN_SHINGLES) return 0;
   let hits = 0;
-  for (const s of small) if (large.has(s)) hits++;
-  return hits / small.size;
+  for (const s of page) if (kept.has(s)) hits++;
+  return hits / page.size;
 }
 
 /** Remembers the pages kept so far for one claim; judges each page on the sentences VERIFY would read. */
@@ -28,7 +27,7 @@ export class CopyDetector {
   /** True when this page copies one already kept; otherwise keeps it and returns false. Call in rank order. */
   isCopy(pageText: string): boolean {
     const own = shingles(buildPassageSentences(this.claimText, pageText).map((s) => s.text).join(" "));
-    if (this.kept.some((k) => copyScore(own, k) >= COPY_THRESHOLD)) return true;
+    if (this.kept.some((k) => copyShare(own, k) >= COPY_THRESHOLD)) return true;
     this.kept.push(own);
     return false;
   }

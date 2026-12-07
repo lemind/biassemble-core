@@ -2066,6 +2066,6 @@ describe("applySelfSourceGate (spec 022) — the claim's only evidence is the su
     expect(result.verdict).toBe("unsupported");
     expect(result.evidence).toBeNull();
     expect(result.gateEvents.find((e) => e.gate === "self_source")).toMatchObject({ overridden: true, reason: "citations_echo_input" });
-    expect(composeUserFacingReason("unsupported", result.gateEvents, 0, "The passage states the author factored RSA-260.")).toMatch(/copies of the text you submitted/);
+    expect(composeUserFacingReason("unsupported", result.gateEvents, 0, "The passage states the author factored RSA-260.")).toMatch(/same text you submitted/);
   });
 });

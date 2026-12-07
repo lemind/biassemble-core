@@ -1,3 +1,5 @@
+import { splitIntoSentences } from "./passage-sentences.js";
+
 // Recognises a retrieved page that is a REPUBLICATION of the document under test (spec 015 T002).
 // Pure, deterministic, zero-LLM. See specs/015 tasks.md for the simulation that set the threshold.
 // Wired into resolveEvidence and escalateUnresolved; routes/grounnel.ts threads the input text.
@@ -73,12 +75,22 @@ export const INPUT_ECHO_THRESHOLD = 0.6;
 /** 9 words. Shorter text (a job title, "Vienna is the capital of Austria.") is common phrasing, never an echo (D035 §1). */
 const MIN_ECHO_SHINGLES = 5;
 
-/** Whether a cited sentence is the submitted text found online, which cannot corroborate it (D035 §1). */
-export function echoesInput(sentence: string, inputText: string): boolean {
+/** A page sentence at least this much the input is removed before judging; copies measure 1.0, quoting rebuttals far lower (D035 §3). */
+export const INPUT_ECHO_STRIP_THRESHOLD = 0.9;
+
+/** Whether a sentence is the submitted text found online, which cannot corroborate it (D035 §1). */
+export function echoesInput(sentence: string, inputText: string, threshold = INPUT_ECHO_THRESHOLD): boolean {
   const own = shingles(sentence);
   if (own.size < MIN_ECHO_SHINGLES) return false;
   const input = inputShingles(inputText);
   let hits = 0;
   for (const s of own) if (input.has(s)) hits++;
-  return hits / own.size >= INPUT_ECHO_THRESHOLD;
+  return hits / own.size >= threshold;
+}
+
+/** The page without its verbatim copies of the input, so the judge reads only what the page adds (D035 §3). Unchanged text is returned as is. */
+export function stripInputEchoes(pageText: string, inputText: string): string {
+  const sentences = splitIntoSentences(pageText);
+  const kept = sentences.filter((s) => !echoesInput(s, inputText, INPUT_ECHO_STRIP_THRESHOLD));
+  return kept.length === sentences.length ? pageText : kept.join("\n");
 }
